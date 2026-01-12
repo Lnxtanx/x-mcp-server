@@ -1,0 +1,14 @@
+[project]
+name = "x-api-mcp"
+version = "1.0.0"
+description = "X (Twitter) API MCP Server - Free Tier"
+requires-python = ">=3.11"
+dependencies = [
+    "fastmcp>=0.4.0",
+    "tweepy>=4.14.0",
+    "python-dotenv>=1.0.0"
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
