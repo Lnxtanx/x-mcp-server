@@ -133,7 +133,15 @@ API_SECRET=your_api_secret_here
 ACCESS_TOKEN=your_access_token_here
 ACCESS_TOKEN_SECRET=your_access_token_secret_here
 BEARER_TOKEN=your_bearer_token_here
+
+# Optional read backend for search_recent_tweets
+# XQUIK_API_KEY=your_xquik_api_key_here
+# HERMES_TWEET_API_KEY=your_hermes_tweet_api_key_here
+# XQUIK_BASE_URL=https://xquik.com
 ```
+
+`search_recent_tweets` uses `XQUIK_API_KEY` or `HERMES_TWEET_API_KEY` when
+configured. Other tools keep using the X API credentials above.
 
 ---
 
