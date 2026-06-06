@@ -1,14 +1,20 @@
 import tweepy
 import datetime
+import os
+from dotenv import load_dotenv
 
-# Credentials (hardcoded for verification matching main.py)
-API_KEY = "GcDS7fo5yznt9BNqpwwJ0UDgE"
-API_SECRET = "7ooaDUT3IbalqEx5eF7jm4sIT6wvaYF6snnwi7a97TYyYZydsR"
-ACCESS_TOKEN = "1535274088649969664-V834NOgAOklmF1ytvpZxnwASwd1zCj"
-ACCESS_TOKEN_SECRET = "0spd9ZevgX8nzEu1WvI1luEUmReUmqt1fpLa1tFENr5Y0"
-BEARER_TOKEN = "AAAAAAAAAAAAAAAAAAAAAEu66wEAAAAA1JbjmtPXJUkUPIYVdtYuuwI9ypQ%3Dek6hXRUL84SImRHo4HP8ie4s9bwlPsbSoGfwaNkJF0T8jpf7il"
+load_dotenv()
+
+API_KEY = os.getenv("API_KEY")
+API_SECRET = os.getenv("API_SECRET")
+ACCESS_TOKEN = os.getenv("ACCESS_TOKEN")
+ACCESS_TOKEN_SECRET = os.getenv("ACCESS_TOKEN_SECRET")
 
 def verify_credentials_and_post():
+    if not all([API_KEY, API_SECRET, ACCESS_TOKEN, ACCESS_TOKEN_SECRET]):
+        print("Missing X API credentials. Set API_KEY, API_SECRET, ACCESS_TOKEN, and ACCESS_TOKEN_SECRET.")
+        return
+
     print("Initializing Twitter Client...")
     
     # Initialize Client (v2) - OAuth 1.0a only for Free Tier

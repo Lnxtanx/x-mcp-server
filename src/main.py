@@ -23,6 +23,10 @@ from fastmcp import FastMCP
 import tweepy
 from dotenv import load_dotenv
 import os
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
 from typing import Optional, List, Dict, Any
 
 # Load environment variables (kept for flexibility)
@@ -31,12 +35,12 @@ load_dotenv()
 # Initialize MCP server
 mcp = FastMCP("X API MCP Server (Free Tier)")
 
-# Hardcoded Credentials
-API_KEY = "GcDS7fo5yznt9BNqpwwJ0UDgE"
-API_SECRET = "7ooaDUT3IbalqEx5eF7jm4sIT6wvaYF6snnwi7a97TYyYZydsR"
-ACCESS_TOKEN = "1535274088649969664-V834NOgAOklmF1ytvpZxnwASwd1zCj"
-ACCESS_TOKEN_SECRET = "0spd9ZevgX8nzEu1WvI1luEUmReUmqt1fpLa1tFENr5Y0"
-BEARER_TOKEN = "AAAAAAAAAAAAAAAAAAAAAEu66wEAAAAA1JbjmtPXJUkUPIYVdtYuuwI9ypQ%3Dek6hXRUL84SImRHo4HP8ie4s9bwlPsbSoGfwaNkJF0T8jpf7il"
+# Load credentials from environment variables
+API_KEY = os.getenv("API_KEY")
+API_SECRET = os.getenv("API_SECRET")
+ACCESS_TOKEN = os.getenv("ACCESS_TOKEN")
+ACCESS_TOKEN_SECRET = os.getenv("ACCESS_TOKEN_SECRET")
+BEARER_TOKEN = os.getenv("BEARER_TOKEN")
 
 
 def get_twitter_client():
@@ -92,6 +96,105 @@ def success_response(data: Any) -> Dict[str, Any]:
     if hasattr(data, 'data'):
         return {"success": True, "data": data.data}
     return {"success": True, "data": data}
+
+
+def get_xquik_config() -> Optional[Dict[str, str]]:
+    """Load optional Xquik-compatible read backend configuration"""
+    api_key = os.getenv("XQUIK_API_KEY") or os.getenv("HERMES_TWEET_API_KEY")
+    if not api_key:
+        return None
+    return {
+        "api_key": api_key,
+        "base_url": os.getenv("XQUIK_BASE_URL", "https://xquik.com").rstrip("/")
+    }
+
+
+def first_value(value: Any, keys: List[str]) -> str:
+    """Return the first matching scalar from a nested API payload"""
+    if not isinstance(value, dict):
+        return ""
+    for key in keys:
+        candidate = value.get(key)
+        if candidate not in (None, ""):
+            return str(candidate)
+    for child in value.values():
+        nested = first_value(child, keys)
+        if nested:
+            return nested
+    return ""
+
+
+def metric_value(value: Any, keys: List[str]) -> int:
+    """Return an integer metric from flexible X-compatible payload shapes"""
+    raw = first_value(value, keys)
+    if not raw:
+        return 0
+    try:
+        return int(raw.replace(",", ""))
+    except ValueError:
+        return 0
+
+
+def tweet_list(value: Any) -> List[Any]:
+    """Extract a tweet list from common X-compatible response wrappers"""
+    if isinstance(value, list):
+        return value
+    if not isinstance(value, dict):
+        return []
+    for key in ("data", "tweets", "results", "items"):
+        candidate = value.get(key)
+        if isinstance(candidate, list):
+            return candidate
+        nested = tweet_list(candidate)
+        if nested:
+            return nested
+    return []
+
+
+def normalize_tweet(tweet: Any) -> Dict[str, Any]:
+    """Normalize Xquik-compatible tweets into this server's response shape"""
+    return {
+        "id": first_value(tweet, ["tweet_id", "tweetId", "id", "id_str", "rest_id"]),
+        "text": first_value(tweet, ["text", "full_text", "fullText", "content"]),
+        "created_at": first_value(tweet, ["created_at", "createdAt", "creation_date", "creationDate", "date"]),
+        "author_id": first_value(tweet, ["author_id", "authorId", "user_id", "userId"]),
+        "author_username": first_value(tweet, ["author_username", "authorUsername", "username", "handle", "screen_name"]),
+        "public_metrics": {
+            "like_count": metric_value(tweet, ["like_count", "likeCount", "favorite_count", "favoriteCount", "likes"]),
+            "retweet_count": metric_value(tweet, ["retweet_count", "retweetCount", "retweets"]),
+            "reply_count": metric_value(tweet, ["reply_count", "replyCount", "replies"]),
+            "quote_count": metric_value(tweet, ["quote_count", "quoteCount", "quotes"]),
+            "impression_count": metric_value(tweet, ["impression_count", "impressionCount", "views", "view_count", "viewCount"]),
+        },
+    }
+
+
+def search_with_xquik(query: str, max_results: int) -> Optional[Dict[str, Any]]:
+    """Search public tweets through an optional Xquik/Hermes Tweet-compatible backend"""
+    config = get_xquik_config()
+    if not config:
+        return None
+
+    params = urllib.parse.urlencode({"q": query, "limit": max(10, min(max_results, 100))})
+    request = urllib.request.Request(
+        f"{config['base_url']}/api/v1/x/tweets/search?{params}",
+        headers={
+            "Accept": "application/json",
+            "Authorization": f"Bearer {config['api_key']}",
+            "X-API-Key": config["api_key"],
+        },
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        error_text = e.read().decode("utf-8")
+        return {"success": False, "error": f"Xquik search failed: {error_text}"}
+    except Exception as e:
+        return {"success": False, "error": f"Xquik search failed: {e}"}
+
+    return {"success": True, "data": [normalize_tweet(tweet) for tweet in tweet_list(payload)]}
 
 
 # =============================================================================
@@ -260,6 +363,10 @@ def search_recent_tweets(query: str, max_results: int = 10) -> Dict[str, Any]:
     Returns:
         Dictionary with search results or error
     """
+    xquik_result = search_with_xquik(query, max_results)
+    if xquik_result is not None:
+        return xquik_result
+
     client = get_twitter_client()
     try:
         response = client.search_recent_tweets(
